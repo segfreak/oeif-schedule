@@ -1,7 +1,3 @@
-mod api;
-mod schedule;
-mod shutdown;
-
 use chrono::Duration;
 use clap::{
     CommandFactory, FromArgMatches, Parser,
@@ -9,7 +5,7 @@ use clap::{
 };
 use std::{error::Error, sync::OnceLock};
 
-use api::ScheduleClient;
+use oeif_schedule::api::{Queue, ScheduleClient};
 
 #[derive(Parser, Debug)]
 #[command(name = "oeif-schedule")]
@@ -34,7 +30,7 @@ fn format_duration(duration: Duration) -> String {
 }
 
 static CLIENT: OnceLock<ScheduleClient> = OnceLock::new();
-static QUEUES: OnceLock<Vec<api::Queue>> = OnceLock::new();
+static QUEUES: OnceLock<Vec<Queue>> = OnceLock::new();
 
 fn main() -> Result<(), Box<dyn Error>> {
     let client = CLIENT.get_or_init(|| ScheduleClient::new().expect("Failed to create API client"));
