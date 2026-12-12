@@ -1,10 +1,12 @@
-use chrono::Utc;
+use chrono::{Utc};
 use clap::{
     CommandFactory, FromArgMatches, Parser,
     builder::{PossibleValue, PossibleValuesParser},
 };
 use notify_rust::Notification;
-use oeif_schedule::api::{Queue, ScheduleClient};
+use oeif_schedule::{
+    api::{Queue, ScheduleClient},
+};
 use std::{
     collections::HashSet,
     error::Error,
@@ -19,10 +21,12 @@ const ALERTS: &[(i64, &str)] = &[
     (5, "5 minutes until the power outage."),
 ];
 
+const APP_NAME: &str = "oeif-notifyd";
+
 const REFRESH_INTERVAL: u64 = 60;
 
 #[derive(Parser, Debug)]
-#[command(name = "oeif-notifyd")]
+#[command(name = APP_NAME)]
 #[command(version)]
 #[command(about = "Electricity shutdown notification daemon")]
 struct Args {
@@ -38,7 +42,7 @@ struct Args {
 
 fn notify(title: &str, body: &str) -> Result<(), Box<dyn Error>> {
     Notification::new()
-        .appname("oeif-notifyd")
+        .appname(APP_NAME)
         .summary(title)
         .body(body)
         .icon("dialog-information")
@@ -54,8 +58,8 @@ static QUEUES: OnceLock<Vec<Queue>> = OnceLock::new();
 fn main() -> Result<(), Box<dyn Error>> {
     let _ = env_logger::try_init();
 
-    let client = CLIENT.get_or_init(|| ScheduleClient::new().expect("Failed to create API client"));
-    let queues = QUEUES.get_or_init(|| client.get_queues().expect("Failed to fetch queues"));
+    let client = CLIENT.get_or_init(|| ScheduleClient::new().expect("api client creation failure"));
+    let queues = QUEUES.get_or_init(|| client.get_queues().expect("queues fatching failure"));
 
     let values: Vec<PossibleValue> = queues
         .iter()
@@ -72,35 +76,37 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let args = Args::from_arg_matches(&matches)?;
 
-    log::info!("queue: {}", args.queue);
-    log::info!("check interval: {}s", args.check_interval);
+    log::info!("queue           : {}", args.queue);
+    log::info!("check interval  : {}s", args.check_interval);
     log::info!("refresh interval: {}s", args.refresh_interval);
 
     let mut schedule = client.get_schedule(&args.queue)?;
 
     if let Some(_) = schedule.active_shutdown() {
-        log::warn!("already in a shutdown period, notifications will be sent for the next one.");
+        log::warn!("already in a shutdown period, notifications will be sent for the next one");
     }
 
-    log::info!("schedule loaded: {}", schedule.date());
-    log::debug!("monitoring started.");
+    log::info!("schedule loaded : {}", schedule.date());
 
     let started_at = Utc::now().timestamp();
+
     let mut previous_check = started_at;
-
     let mut last_refresh = Instant::now();
-
     let mut notified: HashSet<(i64, i64)> = HashSet::new();
+    
+    let check_interval = Duration::from_secs(args.check_interval.max(1));
+    let refresh_interval = Duration::from_secs(args.refresh_interval.max(1));
+
+    log::debug!("monitoring started");
 
     loop {
         let now = Utc::now().timestamp();
 
-        if last_refresh.elapsed() >= Duration::from_secs(args.refresh_interval.max(1)) {
+        if last_refresh.elapsed() >= refresh_interval {
             match client.get_schedule(&args.queue) {
                 Ok(new_schedule) => {
                     schedule = new_schedule;
-
-                    log::debug!("schedule updated",);
+                    log::debug!("schedule updated");
                 }
 
                 Err(error) => {
@@ -118,15 +124,15 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let alert_time = begin - minutes * 60;
                 let key = (begin, minutes);
 
-                if alert_time <= started_at {
+                if alert_time < started_at {
                     continue;
                 }
 
                 if previous_check < alert_time && now >= alert_time {
                     if notified.insert(key) {
-                        let title = "oeif - Electricity shutdown";
+                        println!("{}", message);
 
-                        match notify(title, message) {
+                        match notify(APP_NAME, message) {
                             Ok(()) => {
                                 log::debug!("notification sent: {} minutes", minutes);
                             }
@@ -144,6 +150,6 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         previous_check = now;
 
-        thread::sleep(Duration::from_secs(args.check_interval.max(1)));
+        thread::sleep(check_interval);
     }
 }

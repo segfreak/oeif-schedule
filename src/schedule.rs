@@ -40,6 +40,10 @@ impl Schedule {
         &self.shutdowns
     }
 
+    pub fn shutdowns_mut(&mut self) -> &mut Vec<Shutdown> {
+        &mut self.shutdowns
+    }
+
     pub fn created_at(&self) -> &DateTime<Tz> {
         &self.created_at
     }
